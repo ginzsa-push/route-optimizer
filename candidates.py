@@ -82,9 +82,13 @@ class CandidateStore:
 
     def create_candidates_for_team(self, unfullfilled, team_jobs):
 
+        team = team_jobs.team
+        job_seq = team_jobs.jobs_seq
+        # baseline fitness for the current sequence is the same for all
+        # candidate insert positions and jobs for this team, so compute it once.
+        base_fitness = job_fitness(self.config, self.distances, job_seq, team)
+
         for j in unfullfilled.items():
-            team = team_jobs.team
-            job_seq =  team_jobs.jobs_seq
              # put jobs in different index positions in the job sequence
             for position in range(0, len(job_seq.jobs) + 1):
                 post = clone_pre_post_to_jobs(position, job_seq.jobs, j)
@@ -92,9 +96,10 @@ class CandidateStore:
                 post_job_seq = JobsSequence(jobs=post, start=job_seq.start, end=job_seq.end, team=team)
                 # comply with validations : 
                 if is_cadidate_valid(self.distances, post_job_seq, team):
-                    # calculate fitness
+                    # calculate fitness delta relative to baseline
                     logger.debug('team job sequence size: {}'.format(len(post_job_seq.jobs)))
-                    fitness = (job_fitness(self.config, self.distances, post_job_seq, team) - job_fitness(self.config, self.distances, job_seq, team))
+                    candidate_fitness = job_fitness(self.config, self.distances, post_job_seq, team)
+                    fitness = candidate_fitness - base_fitness
                     if fitness != -sys.float_info.max:
                         self.add_candidate(Candidate(candidate=[team,  position, j[0], j[1], fitness]))
 

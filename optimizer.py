@@ -46,7 +46,7 @@ class Optimizer:
             logger.info('iteration no: {}'.format(n))
 
             # get current solution neighbours (pass tabu set)
-            neighbourhood = collect_solution_neighbours(best_solution, set(tabu_queue))
+            neighbourhood = collect_solution_neighbours(current_solution, set(tabu_queue))
 
             logger.info('neighbour solutions no: {}'.format(len(neighbourhood)))
 
@@ -91,11 +91,24 @@ class Optimizer:
     def repair_solution(self, solution):
         cloned_solution = solution.clone() # no stats in it
         jobs_fulfilled = cloned_solution.collect_all_jobs()
+
+        # flatten fulfilled jobs into a set for O(1) membership checks
+        fulfilled_set = set()
+        for team_jobs in jobs_fulfilled:
+            for job in team_jobs:
+                fulfilled_set.add(job)
+
+        # keep a local set of unfulfilled keys to avoid repeated .keys() calls
+        unfulfilled_keys = set(cloned_solution.unfulfilled.keys())
+
         for job in self.jobs:
-            if job not in jobs_fulfilled and job[0] not in cloned_solution.unfulfilled.keys():
-                cloned_solution.unfulfilled[job[0]] = job[1]
-            elif job in jobs_fulfilled and job[0] in cloned_solution.unfulfilled.keys():
-                del cloned_solution.unfulfilled[job[0]]
+            job_key = job[0]
+            if job not in fulfilled_set and job_key not in unfulfilled_keys:
+                cloned_solution.unfulfilled[job_key] = job[1]
+                unfulfilled_keys.add(job_key)
+            elif job in fulfilled_set and job_key in unfulfilled_keys:
+                del cloned_solution.unfulfilled[job_key]
+                unfulfilled_keys.remove(job_key)
         
         return cloned_solution
 

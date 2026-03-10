@@ -5,12 +5,39 @@ from model import TeamJobs
 
 '''
 calculate total time in seconds
+
+Optional keyword arguments allow callers that already know aggregate
+properties of the jobs sequence (like number of items or number of jobs)
+to avoid recomputing them, which is useful in tight fitness-evaluation
+loops.
 '''
-def calculate_total_time_in_seconds(distances, jobs_seq, team):
+def calculate_total_time_in_seconds(distances, jobs_seq, team, *, precomputed_items=None, precomputed_jobs_len=None):
     rs1 = total_travel_time_in_sec(distances, jobs_seq, team)
-    rs2 = calc_load_time_seconds(jobs_seq, team.vehicle)
-    rs3 = calc_stopping_time_seconds(jobs_seq, team.vehicle)
-    return (rs1 + rs2 + rs3)
+
+    vehicle = team.vehicle
+
+    # When aggregates are not provided, compute them here but ensure we
+    # only traverse the underlying jobs list once.
+    jobs = None
+    if precomputed_items is None or precomputed_jobs_len is None:
+        jobs = jobs_sequence_or_list(jobs_seq)
+
+    if precomputed_items is not None:
+        items_for_time = precomputed_items
+    else:
+        # clamp to vehicle capacity as in total_no_items
+        raw_items = sum_no_items_in_jobs(jobs)
+        items_for_time = min(raw_items, vehicle.capacity)
+
+    if precomputed_jobs_len is not None:
+        jobs_len_for_time = precomputed_jobs_len
+    else:
+        jobs_len_for_time = len(jobs)
+
+    rs2 = items_for_time * vehicle.avg_load_time_sec
+    rs3 = (jobs_len_for_time + 1) * vehicle.avg_stopping_time_sec
+
+    return rs1 + rs2 + rs3
 
 
 '''
@@ -106,8 +133,4 @@ def sum_no_items_except_last_job(jobs_seq):
     return sum_no_items_in_jobs(jobs_seq.jobs[:-1])
 
 def sum_no_items_in_jobs(jobs):
-    count = 0
-    for j in jobs:
-        count += j[1]
-
-    return count
+    return sum(j[1] for j in jobs)

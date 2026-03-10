@@ -112,13 +112,32 @@ class Solution:
         return self.team_jobs_map[idx]
 
     def clone(self):
-        cloned_solution = Solution(copy.deepcopy(self.unfulfilled), copy.deepcopy(self.teams))
-        # copy the same job values from other team different to idx
+        """
+        Create a clone of the current solution.
+
+        This implementation avoids deep-copying teams and re-running the
+        add_job logic for every job, which is called very frequently by
+        neighbourhood generation and dominates runtime on larger instances.
+        Teams are treated as immutable here, so we can safely reuse the same
+        team objects while deep-copying mutable per-solution state.
+        """
+        # copy the unfulfilled jobs dictionary so each solution can mutate it independently
+        cloned_unfulfilled = copy.deepcopy(self.unfulfilled)
+        # reuse the same team objects; they are not mutated per-solution
+        cloned_solution = Solution(cloned_unfulfilled, self.teams)
+
+        # copy job sequences for each team
         for team in self.teams:
-            in_jobs = self.get_job_seq_at(team.id).jobs_seq.jobs
-            for idx, in_job in enumerate(in_jobs):
-                cloned_solution.add_job(in_job, team.id, job_seq_idx=idx)
-                
+            original_team_jobs = self.get_job_seq_at(team.id).jobs_seq
+            cloned_team_jobs = cloned_solution.get_job_seq_at(team.id).jobs_seq
+            # shallow-copy the jobs list; job tuples themselves are immutable
+            cloned_team_jobs.jobs = list(original_team_jobs.jobs)
+            # preserve start and end service points
+            cloned_team_jobs.start = original_team_jobs.start
+            cloned_team_jobs.end = original_team_jobs.end
+
+        # affected_jobs starts empty for the cloned solution; callers can set it
+        cloned_solution.affected_jobs = list(self.affected_jobs)
         return cloned_solution
 
     def collect_all_jobs(self):
