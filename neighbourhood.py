@@ -1,5 +1,6 @@
 from ast import arguments
 import logging
+import asyncio
 
 from model import SwapInSameSequenceNeighbourhood
 from model import ShiftInSameSequenceNeighbourhood
@@ -66,4 +67,31 @@ def collect_solution_neighbours(solution, tabu_set):
         insert_unused_neighbourhood_v2(solution, tabu_set) + \
         remove_solution_neighbourhood_v2(solution, tabu_set) +\
         replace_unused_neighbourhood_v2(solution, tabu_set)
+
+'''
+async version — runs all 9 neighbourhood generators concurrently via executor
+'''
+async def collect_solution_neighbours_async(solution, tabu_set, executor):
+    logger.info('collect neighbours')
+    loop = asyncio.get_running_loop()
+    freq = 1.0
+    tabu_list = list(tabu_set)
+
+    tasks = [
+        loop.run_in_executor(executor, swap_in_same_sequence_v2, solution, tabu_set, 1, 1, freq),
+        loop.run_in_executor(executor, swap_in_same_sequence_v2, solution, tabu_set, 2, 1, freq),
+        loop.run_in_executor(executor, swap_in_same_sequence_v2, solution, tabu_set, 2, 2, freq),
+        loop.run_in_executor(executor, shift_in_the_same_sequence_v2, solution, tabu_set, 1, freq),
+        loop.run_in_executor(executor, shift_in_the_same_sequence_v2, solution, tabu_set, 2, freq),
+        loop.run_in_executor(executor, shift_in_the_same_sequence_v2, solution, tabu_set, 3, freq),
+        loop.run_in_executor(executor, insert_unused_neighbourhood_v2, solution, tabu_list),
+        loop.run_in_executor(executor, remove_solution_neighbourhood_v2, solution, tabu_list),
+        loop.run_in_executor(executor, replace_unused_neighbourhood_v2, solution, tabu_list),
+    ]
+
+    results = await asyncio.gather(*tasks)
+    neighbours = []
+    for result in results:
+        neighbours.extend(result)
+    return neighbours
 

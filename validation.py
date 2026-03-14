@@ -102,27 +102,27 @@ def is_total_journey_time_within_team_constrains(distances, jobs, team):
     return  total_time_in_secs < team.time_available_sec
 
 '''
-is jobs sequence valid
+is jobs sequence valid — short-circuits on first failure, cheapest checks first
 '''
 def is_cadidate_valid(distances, jobs, team):
     logger.debug('validating  jobs: {}'.format(len(jobs.jobs)))
-    v1 = is_distance_valid_for_job_vehicle(distances, jobs, team) # Missing  distance contraint
-    v2 = is_journey_capacity_within_vehicle_constrain(jobs, team.vehicle) # total capacity contraint
-    v3 = is_single_journey_time_within_team_constrains(distances, jobs, team)       # single journey time constraint (max)
-    v4 = is_total_journey_time_within_team_constrains(distances, jobs, team) #total travel time constraint
-    rs = v1 and v2 and v3 and v4 
-    logger.debug('four validations: {}, {}, {}, {} = {}'.format(v1, v2, v3, v4, rs))
-    return rs
+    if not is_journey_capacity_within_vehicle_constrain(jobs, team.vehicle):
+        return False
+    if not is_distance_valid_for_job_vehicle(distances, jobs, team):
+        return False
+    if not is_single_journey_time_within_team_constrains(distances, jobs, team):
+        return False
+    return is_total_journey_time_within_team_constrains(distances, jobs, team)
         
 
 '''
-validate solution
+validate solution — short-circuits on first failure
 '''
 def validate_solution(distances, solution):
-    v1 = is_distance_valid_for_vehicle(distances, solution)
-    v2 = is_journey_capacity_within_constrains(solution)
-    v3 = is_journey_time_within_constrains(distances, solution)
-    v4 = is_total_journey_time_within_constrains(distances, solution)
-    rs = v1 and v2 and v3 and v4 
-    logger.debug('solution four validations: {}, {}, {}, {} = {}'.format(v1, v2, v3, v4, rs))
-    return rs
+    if not is_distance_valid_for_vehicle(distances, solution):
+        return False
+    if not is_journey_capacity_within_constrains(solution):
+        return False
+    if not is_journey_time_within_constrains(distances, solution):
+        return False
+    return is_total_journey_time_within_constrains(distances, solution)

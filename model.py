@@ -112,14 +112,30 @@ class Solution:
         return self.team_jobs_map[idx]
 
     def clone(self):
-        cloned_solution = Solution(copy.deepcopy(self.unfulfilled), copy.deepcopy(self.teams))
-        # copy the same job values from other team different to idx
+        cloned = object.__new__(Solution)
+        cloned.teams = self.teams
+        cloned.unfulfilled = dict(self.unfulfilled)
+        cloned.affected_jobs = []
+        cloned.id = str(uuid.uuid4())
+        cloned.team_jobs_map = {}
+
         for team in self.teams:
-            in_jobs = self.get_job_seq_at(team.id).jobs_seq.jobs
-            for idx, in_job in enumerate(in_jobs):
-                cloned_solution.add_job(in_job, team.id, job_seq_idx=idx)
-                
-        return cloned_solution
+            src_tj = self.team_jobs_map[team.id]
+
+            new_js = object.__new__(JobsSequence)
+            new_js.team = team
+            new_js.jobs = list(src_tj.jobs_seq.jobs)
+            new_js.start = (team.start_depo, 0)
+            new_js.end = (team.start_depo, 0)
+
+            new_tj = object.__new__(TeamJobs)
+            new_tj.team = team
+            new_tj.indx = src_tj.indx
+            new_tj.jobs_seq = new_js
+
+            cloned.team_jobs_map[team.id] = new_tj
+
+        return cloned
 
     def collect_all_jobs(self):
         all_jobs = []

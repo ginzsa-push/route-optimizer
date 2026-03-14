@@ -1,12 +1,14 @@
 import logging
 import sys
 import collections
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 
 from model import Solution
 from validation import validate_solution
 from fitness import calculate_fitness
 from candidates import create_canditate_list, build_solution_candidate
-from neighbourhood import collect_solution_neighbours
+from neighbourhood import collect_solution_neighbours_async
 from distances import Distances
 
 
@@ -14,6 +16,7 @@ logger = logging.getLogger()
 logger.level = logging.INFO
 stream_handler = logging.StreamHandler(sys.stdout)
 logger.addHandler(stream_handler)
+
 
 class Optimizer:
     def __init__(self, *args, **kwargs):
@@ -25,14 +28,15 @@ class Optimizer:
 
     def optimize(self):
         logger.info('optimizing ...')
-        tabu_queue = collections.deque([], self.config['tabu_size']) # queue size
+        return asyncio.run(self._optimize_async())
+
+    async def _optimize_async(self):
+        tabu_queue = collections.deque([], self.config['tabu_size'])
         best_solution = Solution(self.jobs, self.teams)
-        
-        # candidates
+
         candidate_store = create_canditate_list(self.config, self.distances, best_solution)
         logger.info('candidate list created ... {}'.format(candidate_store.size()))
 
-        # once we get the candidate list, build a solution with a jobs sequence
         build_solution_candidate(candidate_store, best_solution)
         self.manipulate_solution(best_solution)
 
@@ -41,47 +45,39 @@ class Optimizer:
 
         current_solution = best_solution
 
-        # loop through n iterations
-        for n in range(0, self.config['iterations']):
-            logger.info('iteration no: {}'.format(n))
+        with ThreadPoolExecutor() as executor:
+            for n in range(0, self.config['iterations']):
+                logger.info('iteration no: {}'.format(n))
 
-            # get current solution neighbours (pass tabu set)
-            neighbourhood = collect_solution_neighbours(best_solution, set(tabu_queue))
+                neighbourhood = await collect_solution_neighbours_async(
+                    best_solution, set(tabu_queue), executor
+                )
 
-            logger.info('neighbour solutions no: {}'.format(len(neighbourhood)))
+                logger.info('neighbour solutions no: {}'.format(len(neighbourhood)))
 
-            # loop through solution candidates and evaluate fitness
-            best_in_iteration = - sys.float_info.max
-            for neighbour_solution in neighbourhood:
+                best_in_iteration = -sys.float_info.max
+                for neighbour_solution in neighbourhood:
+                    f = self.evaluate(neighbour_solution)
+                    if f >= best_in_iteration:
+                        best_in_iteration = f
+                        current_solution = neighbour_solution
+                    if f > best_fitness:
+                        best_solution = neighbour_solution
+                        best_fitness = f
+                        logger.info('better: {}'.format(best_fitness))
 
-                 # best solution remains
-                f = self.evaluate(neighbour_solution)
-                if f >= best_in_iteration:
-                    best_in_iteration = f
-                    current_solution = neighbour_solution
+                logger.info('best in iteration neghbourhood is: {}'.format(best_in_iteration))
 
-                if f > best_fitness:
-                    best_solution = neighbour_solution
-                    best_fitness = f
-                    logger.info('better: {}'.format(best_fitness))
-
-            logger.info('best in iteration neghbourhood is: {}'.format(best_in_iteration))
-
-            # tabu list
-            tabu_queue.extendleft(current_solution.affected_jobs)
-            # reapair solution
-            current_solution = self.repair_solution(current_solution)
+                tabu_queue.extendleft(current_solution.affected_jobs)
+                current_solution = self.repair_solution(current_solution)
 
         logger.info('best: {}'.format(best_fitness))
-        return { 'solution': best_solution, 'fitness': best_fitness}
+        return {'solution': best_solution, 'fitness': best_fitness}
 
-    '''
-    return solution fitness
-    '''
     def evaluate(self, solution):
         valid = validate_solution(self.distances, solution)
         if not valid:
-            return - sys.float_info.max
+            return -sys.float_info.max
 
         return calculate_fitness(self.config, self.distances, solution)
 
