@@ -1,4 +1,5 @@
 from ast import arguments
+import asyncio
 import logging
 
 from model import SwapInSameSequenceNeighbourhood
@@ -66,4 +67,35 @@ def collect_solution_neighbours(solution, tabu_set):
         insert_unused_neighbourhood_v2(solution, tabu_set) + \
         remove_solution_neighbourhood_v2(solution, tabu_set) +\
         replace_unused_neighbourhood_v2(solution, tabu_set)
+
+
+async def collect_solution_neighbours_async(solution, tabu_set):
+    """
+    Asynchronous variant of collect_solution_neighbours.
+
+    Neighbourhood generators are independent of each other, so they can be
+    created concurrently using asyncio executors. This can improve overall
+    optimisation throughput when many neighbourhoods are generated.
+    """
+    logger.info('collect neighbours (async)')
+    freq = 1.0
+    loop = asyncio.get_running_loop()
+
+    tasks = [
+        loop.run_in_executor(None, swap_in_same_sequence_v2, solution, tabu_set, 1, 1, freq),
+        loop.run_in_executor(None, swap_in_same_sequence_v2, solution, tabu_set, 2, 1, freq),
+        loop.run_in_executor(None, swap_in_same_sequence_v2, solution, tabu_set, 2, 2, freq),
+        loop.run_in_executor(None, shift_in_the_same_sequence_v2, solution, tabu_set, 1, freq),
+        loop.run_in_executor(None, shift_in_the_same_sequence_v2, solution, tabu_set, 2, freq),
+        loop.run_in_executor(None, shift_in_the_same_sequence_v2, solution, tabu_set, 3, freq),
+        loop.run_in_executor(None, insert_unused_neighbourhood_v2, solution, tabu_set),
+        loop.run_in_executor(None, remove_solution_neighbourhood_v2, solution, tabu_set),
+        loop.run_in_executor(None, replace_unused_neighbourhood_v2, solution, tabu_set),
+    ]
+
+    results = await asyncio.gather(*tasks)
+    merged = []
+    for part in results:
+        merged.extend(part)
+    return merged
 

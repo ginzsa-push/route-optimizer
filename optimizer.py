@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import sys
 import collections
@@ -6,7 +7,7 @@ from model import Solution
 from validation import validate_solution
 from fitness import calculate_fitness
 from candidates import create_canditate_list, build_solution_candidate
-from neighbourhood import collect_solution_neighbours
+from neighbourhood import collect_solution_neighbours, collect_solution_neighbours_async
 from distances import Distances
 
 
@@ -54,7 +55,7 @@ class Optimizer:
             best_in_iteration = - sys.float_info.max
             for neighbour_solution in neighbourhood:
 
-                 # best solution remains
+                # best solution remains
                 f = self.evaluate(neighbour_solution)
                 if f >= best_in_iteration:
                     best_in_iteration = f
@@ -74,6 +75,63 @@ class Optimizer:
 
         logger.info('best: {}'.format(best_fitness))
         return { 'solution': best_solution, 'fitness': best_fitness}
+
+    async def optimize_async(self):
+        """
+        Asynchronous variant of optimize.
+
+        This keeps the public synchronous API intact while allowing callers
+        that are already using asyncio to offload neighbourhood generation
+        and fitness evaluation to worker threads, improving overall
+        throughput where multiple optimisations are run concurrently.
+        """
+        logger.info('optimizing ... (async)')
+        tabu_queue = collections.deque([], self.config['tabu_size'])
+        best_solution = Solution(self.jobs, self.teams)
+
+        candidate_store = create_canditate_list(self.config, self.distances, best_solution)
+        logger.info('candidate list created ... {}'.format(candidate_store.size()))
+
+        build_solution_candidate(candidate_store, best_solution)
+        self.manipulate_solution(best_solution)
+
+        best_fitness = self.evaluate(best_solution)
+        logger.info('original fitness: {}'.format(best_fitness))
+
+        current_solution = best_solution
+        loop = asyncio.get_running_loop()
+
+        for n in range(0, self.config['iterations']):
+            logger.info('iteration no: {} (async)'.format(n))
+
+            neighbourhood = await collect_solution_neighbours_async(current_solution, set(tabu_queue))
+            logger.info('neighbour solutions no: {}'.format(len(neighbourhood)))
+
+            if not neighbourhood:
+                break
+
+            # evaluate neighbours concurrently in the default thread pool
+            tasks = [loop.run_in_executor(None, self.evaluate, neighbour_solution) for neighbour_solution in neighbourhood]
+            fitness_values = await asyncio.gather(*tasks)
+
+            best_in_iteration = -sys.float_info.max
+            for neighbour_solution, f in zip(neighbourhood, fitness_values):
+                if f >= best_in_iteration:
+                    best_in_iteration = f
+                    current_solution = neighbour_solution
+
+                if f > best_fitness:
+                    best_solution = neighbour_solution
+                    best_fitness = f
+                    logger.info('better: {}'.format(best_fitness))
+
+            logger.info('best in iteration neghbourhood is: {}'.format(best_in_iteration))
+
+            tabu_queue.extendleft(current_solution.affected_jobs)
+            current_solution = self.repair_solution(current_solution)
+
+        logger.info('best (async): {}'.format(best_fitness))
+        return {'solution': best_solution, 'fitness': best_fitness}
 
     '''
     return solution fitness
